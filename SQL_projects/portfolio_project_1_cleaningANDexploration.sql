@@ -1,0 +1,135 @@
+/* CLEANING DATA */
+
+SELECT *
+	FROM LAYOFFS
+	;
+
+/* IDENTIFYING THE DUPLICATE ROWS */
+/* CREATING A "CTE" TABLE AS IT SEEMS THE EASIER WAY TO FIND OUT THE DUPLICATES */
+
+WITH DELETE_CTE AS 
+	(
+	SELECT *
+    FROM 
+	(
+	SELECT company, location, industry, total_laid_off,percentage_laid_off,`date`, stage, country, funds_raised_millions,
+	ROW_NUMBER() OVER (
+			PARTITION BY company, location, industry, total_laid_off,percentage_laid_off,`date`, stage, country, funds_raised_millions
+			) AS ROW_NUM
+	FROM 
+		LAYOFFS
+    ) duplicates
+   WHERE 
+	ROW_NUM > 1
+   )
+	SELECT *
+	FROM DELETE_CTE
+    ;
+
+/* CREATING ANOTHER TABLE FROM WHICH THE DUPLICATED DATA WILL BE DELETED */
+/* ONLY DIFFERENCE THAT THE ROW_NUM WILL BE ADDED AS A COLUMN AND WE WILL DROP IT LATER AFTER FINFING OUT THE DUPLICATE ROWS */
+
+CREATE TABLE LAYOFFS_2ND (
+  `company` VARCHAR(50),
+  `location` VARCHAR(50),
+  `industry` VARCHAR(50),
+  `total_laid_off` VARCHAR(10),
+  `percentage_laid_off` VARCHAR(10),
+  `date` VARCHAR(10),
+  `stage` VARCHAR(50),
+  `country` VARCHAR(50),
+  `funds_raised_millions` VARCHAR(10),
+  `ROW_NUM` INT
+  )
+	;
+  
+  INSERT INTO LAYOFFS_2ND
+	  SELECT *,
+	  ROW_NUMBER() OVER(
+	  PARTITION BY company, location, industry, total_laid_off,percentage_laid_off,`date`, stage, country, funds_raised_millions
+			) AS row_num
+	  FROM 
+		LAYOFFS
+	  ;
+        
+DELETE 
+	FROM LAYOFFS_2ND
+    WHERE ROW_NUM>1
+	;
+
+ALTER TABLE LAYOFFS_2ND
+	DROP ROW_NUM
+	;
+
+/* STANDARDIZATION OF DATA */
+
+SELECT DISTINCT company, TRIM(company)
+	FROM LAYOFFS_2ND
+	;
+
+UPDATE LAYOFFS_2ND
+	SET company = TRIM(company)
+	; /* STRIPPING OFF ANY BLANK SPACES */
+
+SELECT DISTINCT country, TRIM(country) 
+	FROM LAYOFFS_2ND
+	;
+
+UPDATE LAYOFFS_2ND
+	SET country = TRIM(TRAILING '.' FROM country)
+	; /* TRIMMING THE LAST PART OF THE NAME OF THE COUNTRIES THAT MAY BE UNNCECESSARY */
+
+UPDATE LAYOFFS_2ND /* UPDATTING THE NAME OF THE SIMILAR INDUSTRIES THAT MAY HAVE MISSED A SYLLABLE IN THEIR NAME AFTER THOROUGH CHECKING */
+     SET industry = 'Crypto'
+     WHERE industry LIKE 'Crypto%'
+     ;
+
+/* filling in the null */
+
+UPDATE LAYOFFS_2ND
+	SET `date` = NULL 
+	WHERE `date` = 'NULL' OR `date` = ''
+	; /* ASSIGING NULL VALUE IN BLANK SPACES */
+
+UPDATE LAYOFFS_2ND
+	SET `date` = STR_TO_DATE(`date`,'%m/%d/%Y')
+	; /* CONVERTING THE DATE FROM TEXT TYPE TO DATE TYPE */
+
+ALTER TABLE LAYOFFS_2ND
+	MODIFY COLUMN `date` DATE
+	;
+
+UPDATE LAYOFFS_2ND
+	SET industry = NULL
+	WHERE industry='NULL' or industry = ''
+    ; /*ASSIGING NULL VALUE IN BLANK SPACES*/
+
+/* ASSUMING COMPANIES IN THE SAME LOCATION SHARES THE SAME INDUSTRIES,
+THAT'S WHY JOINING THE TABLE WITH ITSELF TO FILL OUT THE NULL VALUES IN THE INDUSTRY COLUMN THAT HAVE THE SAME COMPANY AND LOCATION */
+
+UPDATE LAYOFFS_2ND AS L1
+	JOIN LAYOFFS_2ND L2
+	ON L1.company = L2.company
+	AND L1.location = L2.location
+	SET L1.industry = L2.industry
+	WHERE L1.industry IS NULL
+	AND L2.industry IS NOT NULL
+	;
+
+/* DELETING THE ROWS WE DON'T NEED */
+/* AS THE DATABASE IS TARGETTED FOR LAYOFF DATA
+THE ROWS AND COLUMNS THAT DON'T CONTAIN ANY SIGNIFICANT DATA ARE DELETED */
+
+DELETE
+	FROM LAYOFFS_2ND
+    WHERE total_laid_off = 'NULL'
+    AND percentage_laid_off = 'NULL'
+;
+
+ALTER TABLE LAYOFFS_2ND
+	MODIFY COLUMN total_laid_off INT
+	AND MODIFY COLUMN percentage_laid_off INT
+	;
+
+
+
